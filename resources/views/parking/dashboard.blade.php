@@ -12,36 +12,7 @@
 
 <div class="app-layout">
   <!-- Sidebar -->
-  <aside class="sidebar">
-    <div>
-      <div class="brand-logo">
-        <div class="logo-badge">R</div>
-        <div class="logo-text">
-          <span>PARKING</span>
-          <small>MASTER</small>
-        </div>
-      </div>
-
-      <nav class="nav-menu">
-        <a href="{{ route('parking.dashboard') }}" class="nav-item active">Panel General</a>
-      </nav>
-    </div>
-
-    <div class="sidebar-footer">
-      <div class="user-chip">
-        <span class="avatar">{{ strtoupper(substr(auth()->user()->name ?? 'OP', 0, 2)) }}</span>
-        <div>
-          <strong>{{ auth()->user()->name ?? 'Operador' }}</strong>
-          <small>Turno Activo</small>
-        </div>
-      </div>
-
-      <form action="{{ route('logout') }}" method="POST" id="logout-form">
-        @csrf
-        <button type="button" id="btn-logout" class="btn btn-danger-outline btn-full">Cerrar Sesión</button>
-      </form>
-    </div>
-  </aside>
+@include('parking.partials.sidebar')
 
   <!-- Contenido Principal -->
   <main class="main-content">

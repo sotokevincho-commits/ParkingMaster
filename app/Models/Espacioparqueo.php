@@ -32,7 +32,9 @@ class Espacioparqueo extends Model
 
 	protected $fillable = [
 		'tipoVehiculo',
-		'estado'
+		'estado',
+		'numero',
+		'nombreParqueadero'
 	];
 
 	public function parqueadero()

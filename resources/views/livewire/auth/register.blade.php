@@ -8,10 +8,13 @@ use Illuminate\Validation\Rules;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
 
-new #[Layout('components.layouts.auth')] class extends Component {
+new #[Layout('layouts.parking')] class extends Component {
     public string $name = '';
+
     public string $email = '';
+
     public string $password = '';
+
     public string $password_confirmation = '';
 
     /**
@@ -23,6 +26,14 @@ new #[Layout('components.layouts.auth')] class extends Component {
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:' . User::class],
             'password' => ['required', 'string', 'confirmed', Rules\Password::defaults()],
+        ], [
+            'name.required' => 'El nombre es obligatorio.',
+            'email.required' => 'El correo electrónico es obligatorio.',
+            'email.email' => 'Ingresa un correo electrónico válido.',
+            'email.unique' => 'Este correo ya está registrado.',
+            'password.required' => 'La contraseña es obligatoria.',
+            'password.confirmed' => 'Las contraseñas no coinciden.',
+            'password.min' => 'La contraseña debe tener al menos :min caracteres.',
         ]);
 
         $validated['password'] = Hash::make($validated['password']);
@@ -31,64 +42,104 @@ new #[Layout('components.layouts.auth')] class extends Component {
 
         Auth::login($user);
 
-        $this->redirect(route('dashboard', absolute: false), navigate: true);
+        $this->redirect(route('dashboard', absolute: false), navigate: false);
     }
 }; ?>
 
-<div class="flex flex-col gap-6">
-    <x-auth-header title="Create an account" description="Enter your details below to create your account" />
+<section class="login-container">
+  <div class="login-card">
+    <div class="brand-logo">
+      <div class="logo-badge">R</div>
+      <div class="logo-text">
+        <span>PARKING</span>
+        <small>MASTER</small>
+      </div>
+    </div>
 
-    <!-- Session Status -->
-    <x-auth-session-status class="text-center" :status="session('status')" />
+    <h2>Crear Cuenta</h2>
+    <p class="subtitle">Registra un operador para administrar el parqueadero</p>
 
-    <form wire:submit="register" class="flex flex-col gap-6">
-        <!-- Name -->
-        <div class="grid gap-2">
-            <flux:input wire:model="name" id="name" label="{{ __('Name') }}" type="text" name="name" required autofocus autocomplete="name" placeholder="Full name" />
-        </div>
+    <form wire:submit="register">
+      <!-- Nombre Completo -->
+      <div class="form-group">
+        <label for="name">Nombre Completo</label>
+        <input
+          wire:model="name"
+          id="name"
+          type="text"
+          name="name"
+          placeholder="Ej: Kevin Soto"
+          required
+          autofocus
+          autocomplete="name"
+        />
+        @error('name')
+          <span class="error-text">{{ $message }}</span>
+        @enderror
+      </div>
 
-        <!-- Email Address -->
-        <div class="grid gap-2">
-            <flux:input wire:model="email" id="email" label="{{ __('Email address') }}" type="email" name="email" required autocomplete="email" placeholder="email@example.com" />
-        </div>
+      <!-- Correo Electrónico -->
+      <div class="form-group">
+        <label for="email">Correo Electrónico</label>
+        <input
+          wire:model="email"
+          id="email"
+          type="email"
+          name="email"
+          placeholder="operador@parkingmaster.com"
+          required
+          autocomplete="email"
+        />
+        @error('email')
+          <span class="error-text">{{ $message }}</span>
+        @enderror
+      </div>
 
-        <!-- Password -->
-        <div class="grid gap-2">
-            <flux:input
-                wire:model="password"
-                id="password"
-                label="{{ __('Password') }}"
-                type="password"
-                name="password"
-                required
-                autocomplete="new-password"
-                placeholder="Password"
-            />
-        </div>
+      <!-- Contraseña -->
+      <div class="form-group">
+        <label for="password">Contraseña</label>
+        <input
+          wire:model="password"
+          id="password"
+          type="password"
+          name="password"
+          placeholder="Mínimo 8 caracteres"
+          required
+          autocomplete="new-password"
+        />
+        @error('password')
+          <span class="error-text">{{ $message }}</span>
+        @enderror
+      </div>
 
-        <!-- Confirm Password -->
-        <div class="grid gap-2">
-            <flux:input
-                wire:model="password_confirmation"
-                id="password_confirmation"
-                label="{{ __('Confirm password') }}"
-                type="password"
-                name="password_confirmation"
-                required
-                autocomplete="new-password"
-                placeholder="Confirm password"
-            />
-        </div>
+      <!-- Confirmar Contraseña -->
+      <div class="form-group">
+        <label for="password_confirmation">Confirmar Contraseña</label>
+        <input
+          wire:model="password_confirmation"
+          id="password_confirmation"
+          type="password"
+          name="password_confirmation"
+          placeholder="Repite tu contraseña"
+          required
+          autocomplete="new-password"
+        />
+        @error('password_confirmation')
+          <span class="error-text">{{ $message }}</span>
+        @enderror
+      </div>
 
-        <div class="flex items-center justify-end">
-            <flux:button type="submit" variant="primary" class="w-full">
-                {{ __('Create account') }}
-            </flux:button>
-        </div>
+      <button type="submit" class="btn btn-primary btn-full" wire:loading.attr="disabled">
+        <span wire:loading.remove>Registrar Cuenta</span>
+        <span wire:loading>Creando cuenta...</span>
+      </button>
     </form>
 
-    <div class="space-x-1 text-center text-sm text-zinc-600 dark:text-zinc-400">
-        Already have an account?
-        <x-text-link href="{{ route('login') }}">Log in</x-text-link>
-    </div>
-</div>
+    @if (Route::has('login'))
+      <div class="auth-footer">
+        ¿Ya tienes una cuenta?
+        <a class="auth-link" href="{{ route('login') }}">Inicia sesión aquí</a>
+      </div>
+    @endif
+  </div>
+</section>

@@ -10,6 +10,7 @@ use App\Models\Vehiculo;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class ParkingController extends Controller
 {
@@ -199,5 +200,202 @@ class ParkingController extends Controller
         return redirect()
             ->route('parking.dashboard')
             ->with('success', "Ingreso #{$idMovimiento} anulado y celda {$movimiento->numeroEspacio} liberada.");
+    }
+    public function espacios()
+    {
+        $espacios = Espacioparqueo::orderBy('numero')->get();
+        $tarifas = Tarifa::all();
+        $parqueaderos = \App\Models\Parqueadero::all();
+        $activos = Movimiento::whereNull('horaSalida')->get();
+
+        $detallesPorEspacio = [];
+        foreach ($activos as $mov) {
+            $num = $mov->numeroEspacio ?? $mov->espacio_numero ?? '';
+            $ingreso = Carbon::parse($mov->horaIngreso);
+            $minutos = max(1, $ingreso->diffInMinutes(now()));
+            $horas = intdiv($minutos, 60);
+            $minsRest = $minutos % 60;
+
+            $detallesPorEspacio[$num] = [
+                'idMovimiento' => $mov->idMovimiento ?? $mov->id,
+                'placa'        => $mov->placaVehiculo,
+                'tipo'         => $mov->vehiculo->tarifa->tipoVehiculo ?? 'Vehículo',
+                'cliente'      => $mov->usuario->nombre ?? ($mov->vehiculo->marca ?? 'Cliente General'),
+                'fecha'        => $ingreso->format('d/m/Y'),
+                'hora'         => $ingreso->format('h:i a'),
+                'tiempo'       => ($horas > 0 ? "{$horas} h " : '') . "{$minsRest} min",
+                'minutos'      => $minutos,
+            ];
+        }
+
+        return view('parking.espacios', compact('espacios', 'detallesPorEspacio', 'tarifas', 'parqueaderos'));
+    }
+
+    public function storeEspacio(Request $request)
+    {
+        $request->validate([
+            'numero'            => 'required|string|max:20',
+            'nombreParqueadero' => 'required|string|max:100',
+            'tipoVehiculo'      => 'nullable|string|max:50',
+            'estado'            => 'required|in:Disponible,Ocupado,Reservado',
+        ]);
+
+        $numero = strtoupper(trim($request->numero));
+        $parqueadero = trim($request->nombreParqueadero);
+
+        $existe = Espacioparqueo::where('numero', $numero)
+            ->where('nombreParqueadero', $parqueadero)
+            ->exists();
+
+        if ($existe) {
+            return back()->with('error', "El espacio {$numero} ya existe en {$parqueadero}.");
+        }
+
+        $espacio = new Espacioparqueo();
+        $espacio->numero = $numero;
+        $espacio->nombreParqueadero = $parqueadero;
+        $espacio->tipoVehiculo = $request->tipoVehiculo ?: null;
+        $espacio->estado = $request->estado;
+        $espacio->save();
+
+        return back()->with('success', "Espacio {$numero} creado correctamente.");
+    }
+
+    public function cambiarEstadoEspacio(Request $request, $numero)
+    {
+        $request->validate([
+            'estado'            => 'required|in:Disponible,Ocupado,Reservado',
+            'nombreParqueadero' => 'nullable|string|max:100',
+        ]);
+
+        $query = Espacioparqueo::where('numero', $numero);
+
+        if ($request->filled('nombreParqueadero')) {
+            $query->where('nombreParqueadero', $request->nombreParqueadero);
+        }
+
+        $query->update(['estado' => $request->estado]);
+
+        return back()->with('success', "Estado del espacio {$numero} actualizado a {$request->estado}.");
+    }
+
+    public function entradas()
+    {
+        $tarifas = Tarifa::all();
+        $espaciosDisponibles = Espacioparqueo::whereRaw('LOWER(estado) = ?', ['disponible'])
+            ->orderBy('numero')
+            ->get();
+
+        $ultimasEntradas = Movimiento::orderByDesc('horaIngreso')
+            ->limit(8)
+            ->get();
+
+        return view('parking.entradas', compact('tarifas', 'espaciosDisponibles', 'ultimasEntradas'));
+    }
+
+    public function salidas()
+    {
+        $movimientosActivos = Movimiento::whereNull('horaSalida')
+            ->orderBy('horaIngreso')
+            ->get();
+
+        return view('parking.salidas', compact('movimientosActivos'));
+    }
+
+    public function reservas()
+    {
+        $espaciosDisponibles = Espacioparqueo::whereRaw('LOWER(estado) = ?', ['disponible'])
+            ->orderBy('numero')
+            ->get();
+
+        $reservas = Schema::hasTable('reserva')
+            ? DB::table('reserva')->orderByDesc('idReserva')->get()
+            : collect();
+
+        return view('parking.reservas', compact('reservas', 'espaciosDisponibles'));
+    }
+
+    public function storeReserva(Request $request)
+    {
+        $request->validate([
+            'placa'   => 'required|string|max:15',
+            'nombre'  => 'required|string|max:100',
+            'espacio' => 'required|string|max:20',
+            'fecha'   => 'required|date',
+            'hora'    => 'required',
+        ]);
+
+        if (Schema::hasTable('reserva')) {
+            DB::table('reserva')->insert([
+                'placaVehiculo' => strtoupper(trim($request->placa)),
+                'nombreCliente' => trim($request->nombre),
+                'numeroEspacio' => $request->espacio,
+                'fechaReserva'  => $request->fecha . ' ' . $request->hora,
+                'estado'        => 'Activo',
+            ]);
+        }
+
+        Espacioparqueo::where('numero', $request->espacio)->update(['estado' => 'Reservado']);
+
+        return back()->with('success', 'Reserva creada y celda marcada como Reservada.');
+    }
+
+    public function updateReservaEstado(Request $request, $id)
+    {
+        $request->validate(['estado' => 'required|in:Activo,Pendiente,Cancelada']);
+
+        if (Schema::hasTable('reserva')) {
+            $reserva = DB::table('reserva')->where('idReserva', $id)->first();
+            DB::table('reserva')->where('idReserva', $id)->update(['estado' => $request->estado]);
+
+            if ($reserva && $request->estado === 'Cancelada' && isset($reserva->numeroEspacio)) {
+                Espacioparqueo::where('numero', $reserva->numeroEspacio)->update(['estado' => 'Disponible']);
+            }
+        }
+
+        return back()->with('success', 'Estado de la reserva actualizado.');
+    }
+
+    public function historial(Request $request)
+    {
+        $desde = $request->input('desde', now()->startOfMonth()->toDateString());
+        $hasta = $request->input('hasta', now()->toDateString());
+
+        $entradas = Movimiento::whereDate('horaIngreso', '>=', $desde)
+            ->whereDate('horaIngreso', '<=', $hasta)
+            ->orderByDesc('horaIngreso')
+            ->get();
+
+        $salidas = Movimiento::whereNotNull('horaSalida')
+            ->whereDate('horaSalida', '>=', $desde)
+            ->whereDate('horaSalida', '<=', $hasta)
+            ->orderByDesc('horaSalida')
+            ->get();
+
+        $reservas = Schema::hasTable('reserva')
+            ? DB::table('reserva')->orderByDesc('idReserva')->get()
+            : collect();
+
+        return view('parking.historial', compact('entradas', 'salidas', 'reservas', 'desde', 'hasta'));
+    }
+
+    public function configuracion()
+    {
+        $tarifas = Tarifa::all();
+        $totalEspacios = Espacioparqueo::count();
+        return view('parking.configuracion', compact('tarifas', 'totalEspacios'));
+    }
+
+    public function updateTarifa(Request $request, $id)
+    {
+        $request->validate([
+            'valorPorHora' => 'required|numeric|min:0',
+        ]);
+
+        $tarifa = Tarifa::findOrFail($id);
+        $tarifa->valorPorHora = $request->valorPorHora;
+        $tarifa->save();
+
+        return back()->with('success', "Tarifa por minuto de {$tarifa->tipoVehiculo} actualizada.");
     }
 }
